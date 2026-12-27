@@ -1,5 +1,8 @@
 name: test
-on: [push, pull_request]
+# Manual only: macOS runners bill at 10x on a private repo and share one quota with every other app.
+# Run `swift test --parallel` locally before pushing.
+on:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
