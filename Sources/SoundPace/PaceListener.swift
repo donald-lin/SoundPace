@@ -10,8 +10,11 @@ import Foundation
 /// Not thread-safe. Feed and read it from one queue, or put a lock around it.
 public final class PaceListener {
     public struct Reading: Equatable, Sendable {
-        /// Decibels above the quietest the room has been lately.
+        /// Decibels above the quietest the room has been lately. Good for a meter; to compare
+        /// moments that are minutes apart, use `level`, which doesn't get used to anything.
         public var loudness = 0.0
+        /// The same sound in decibels on a fixed scale of its own.
+        public var level = 0.0
         /// Share of the last eight seconds with a tone in it, 0...1.
         public var voice = 0.0
         /// Beats a minute, 40...240, and how clearly it was there, 0...1.
@@ -19,8 +22,9 @@ public final class PaceListener {
         /// Below this it is a guess.
         public static let clear = 0.5
         public var isClear: Bool { clarity >= Self.clear }
-        public init(loudness: Double = 0, voice: Double = 0, pace: Double = 0, clarity: Double = 0) {
+        public init(loudness: Double = 0, level: Double = 0, voice: Double = 0, pace: Double = 0, clarity: Double = 0) {
             self.loudness = loudness
+            self.level = level
             self.voice = voice
             self.pace = pace
             self.clarity = clarity
@@ -45,7 +49,7 @@ public final class PaceListener {
     private var waiting: [Float] = [], frame: [Float] = []
     private var levels: [[Float]], voiced: [Bool] = []
     private var isVoiced = false, count = 0
-    private var quiet: Float = 0
+    private var quiet: Float = 0, knowsRoom = false, awake = 0
     private var recent: [Float] = []
     private var trail: [Double]
 
@@ -121,12 +125,17 @@ public final class PaceListener {
         let power = spectrum(vDSP.multiply(sound, window))
         for (band, range) in bands.enumerated() { levels[band].append(10 * log10(vDSP.sum(power[range]) + 1e-10)) }
         let body = vDSP.sum(power[voiceBins]), level = 10 * log10(body + 1e-10)
-        // The room: down at once, up again slowly.
-        quiet = count == 0 ? level : level < quiet ? quiet + (level - quiet) * 0.1 : quiet + 0.003
+        // The room: down at once, up again slowly. Files and microphones may begin with plain
+        // zeros, which is no sound yet and not a very quiet room. Frames that are half in it
+        // would mislead as well.
+        let isEmpty = level < -60 || sound[0..<64].allSatisfy { $0 == 0 } || sound[(Self.size - 64)...].allSatisfy { $0 == 0 }
+        awake = isEmpty ? 0 : awake + 1
+        if awake == 6, !knowsRoom { quiet = level; knowsRoom = true }
+        if awake > 6 { quiet = level < quiet ? quiet + (level - quiet) * 0.1 : quiet + 0.003 }
         // Fifty looks a second are plenty for a voice.
         if count.isMultiple(of: 2) {
             isVoiced = false
-            if level > quiet + 15 {
+            if knowsRoom, level > quiet + 15 {
                 var match = [Float](repeating: 0, count: lags)
                 vDSP_mmul(toLags, 1, Array(power[voiceBins]), 1, &match, 1, vDSP_Length(lags), 1, vDSP_Length(voiceBins.count))
                 isVoiced = vDSP.maximum(vDSP.multiply(match, lagGain)) / body > 0.62
@@ -158,9 +167,9 @@ public final class PaceListener {
     /// Call it about twice a second: the pace is followed from one time to the next. There is
     /// no pace in the first eight seconds.
     public func read() -> Reading {
-        let loudness = recent.isEmpty ? 0 : max(0, Double(recent.sorted()[Int(Double(recent.count - 1) * 0.9)] - quiet))
+        let level = recent.isEmpty ? 0 : Double(recent.sorted()[Int(Double(recent.count - 1) * 0.9)]), loudness = knowsRoom ? max(0, level - Double(quiet)) : 0
         let voice = voiced.isEmpty ? 0 : Double(voiced.filter { $0 }.count) / Double(voiced.count)
-        guard voiced.count >= Self.hops else { return Reading(loudness: loudness, voice: voice) }
+        guard voiced.count >= Self.hops else { return Reading(loudness: loudness, level: level, voice: voice) }
         let found = strengths()
         // It can change, but it doesn't jump about: far moves have to earn it.
         var next = found
@@ -171,7 +180,7 @@ public final class PaceListener {
         }
         let top = next.max() ?? 0, place = next.firstIndex(of: top) ?? 0
         trail = next
-        return Reading(loudness: loudness, voice: voice, pace: Self.paces[place], clarity: min(1, max(0, found[place])))
+        return Reading(loudness: loudness, level: level, voice: voice, pace: Self.paces[place], clarity: min(1, max(0, found[place])))
     }
 
     /// How strongly the last eight seconds pulse at each pace. It has to show both as a

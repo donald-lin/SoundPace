@@ -7,7 +7,7 @@ final class SessionTests: XCTestCase {
         var session = Session()
         for step in 0..<Int(minutes * 120) {
             let t = Double(step) / 2, p = pace(t)
-            session.add(.init(loudness: 40 * level(t), voice: 0.7 * level(t), pace: p, clarity: p > 0 ? 0.8 : 0), at: t)
+            session.add(.init(loudness: 40 * level(t), level: 40 * level(t) - 30, voice: 0.7 * level(t), pace: p, clarity: p > 0 ? 0.8 : 0), at: t)
         }
         return session
     }
@@ -28,6 +28,30 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(study.strongest, 1)
     }
 
+    /// Found with a real recording: compressed files begin with a moment of plain zeros, and that
+    /// was taken for a very quiet room, against which nothing later could be compared.
+    func testZerosAtTheStartAreNoQuietRoom() throws {
+        let rate = 16_000.0, listener = PaceListener(sampleRate: rate)
+        var session = Session(), seed: UInt64 = 3
+        func random() -> Double { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Double(seed >> 11) / Double(1 << 53) * 2 - 1 }
+        for half in 0..<400 {
+            let t = Double(half) / 2, loud: Double = t < 10 ? 0 : t < 110 ? 0.05 : t < 150 ? 0 : t < 180 ? 0.15 : 0
+            let samples = (0..<8_000).map { (index: Int) -> Float in
+                let time = t + Double(index) / rate
+                guard time > 0.1 else { return 0 }
+                let call = sin(time * 2 * .pi * 1.7) > -0.3 ? sin(time * 2 * .pi * 430) : 0
+                return Float(random() * 0.002 + call * loud)
+            }
+            samples.withUnsafeBufferPointer(listener.add)
+            session.add(listener.read(), at: t + 0.5)
+        }
+        XCTAssertLessThan(session.moments[14].reading.loudness, 10, "it was quiet there")
+        let study = session.study()
+        XCTAssertEqual(try XCTUnwrap(study.peak), 166, accuracy: 16)
+        XCTAssertEqual(study.waves.count, 2)
+        XCTAssertEqual(study.strongest, 1)
+    }
+
     func testAShortPeakInALongSessionIsNotCutOff() throws {
         XCTAssertEqual(try XCTUnwrap(session(minutes: 80) { 0.2 + 0.8 * self.hill($0, 3_010, 20) }.study().peak), 3_010, accuracy: 6)
     }
@@ -42,7 +66,7 @@ final class SessionTests: XCTestCase {
 
     func testPaceAloneWorksWithoutAVoice() throws {
         var drum = Session()
-        for step in 0..<600 { let t = Double(step) / 2; drum.add(.init(loudness: 20 + 10 * hill(t, 200, 30), voice: 0, pace: 100 + 80 * hill(t, 200, 30), clarity: 0.9), at: t) }
+        for step in 0..<600 { let t = Double(step) / 2; drum.add(.init(level: t < 20 ? 0 : 20 + 10 * hill(t, 200, 30), voice: 0, pace: 100 + 80 * hill(t, 200, 30), clarity: 0.9), at: t) }
         XCTAssertEqual(try XCTUnwrap(drum.study().peak), 200, accuracy: 10)
     }
 

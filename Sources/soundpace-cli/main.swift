@@ -10,10 +10,10 @@ guard let path = files.first, files.count == 1, arguments.allSatisfy({ !$0.hasPr
 do {
     let session = try Session(contentsOf: URL(fileURLWithPath: path)), study = session.study()
     if arguments.contains("--csv") {
-        print("seconds,loudness_db,voice,pace,clarity,effort")
+        print("seconds,loudness_db,level_db,voice,pace,clarity,effort")
         for (moment, effort) in zip(session.moments, study.effort) {
             let r = moment.reading
-            print(String(format: "%.1f,%.1f,%.3f,%.0f,%.2f,%.3f", moment.time, r.loudness, r.voice, r.pace, r.clarity, effort))
+            print(String(format: "%.1f,%.1f,%.1f,%.3f,%.0f,%.2f,%.3f", moment.time, r.loudness, r.level, r.voice, r.pace, r.clarity, effort))
         }
         exit(0)
     }

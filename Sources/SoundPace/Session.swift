@@ -69,8 +69,11 @@ public struct Session: Sendable {
             let most = max(floor, row.sorted().dropLast(min(6, row.count / 50)).last ?? 0)
             return row.map { min(1, max(0, $0 / most)) }
         }
-        // The first six decibels above the room are the room.
-        let loud = share(eased(readings.map { max(0, $0.loudness - 6) }, 4), atLeast: 6)
+        // One room for the whole session: its quietest twentieth. A room that is learned as it
+        // goes gets used to a long loud stretch, and then a stronger one at the end looks smaller.
+        // The first six decibels above it are still the room.
+        let room = readings.map(\.level).sorted()[readings.count / 20]
+        let loud = share(eased(readings.map { max(0, $0.level - room - 6) }, 4), atLeast: 6)
         let voice = eased(readings.map(\.voice), 2), hasVoice = (voice.max() ?? 0) >= 0.08, voices = share(voice, atLeast: 0.08)
         let pace = eased(readings.map { $0.isClear ? min(1, max(0, ($0.pace - 60) / 140)) : 0 }, 4)
         let all = weights.loudness + weights.pace + (hasVoice ? weights.voice : 0)

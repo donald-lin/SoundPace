@@ -2,16 +2,85 @@
 
 **How fast does it pulse, how much of it is voice, and when was it at its strongest?**
 
-SoundPace answers that from live sound or from a file, on the device, in plain Swift. No model to download, no network, nothing recorded. It is meant for sound that isn't music: skipping rope, rowing, a punching bag, footsteps, clapping, drum practice, a machine that speeds up.
+SoundPace answers that from live sound or from a file, on the device, in plain Swift. No model to download, no network, nothing recorded. It is meant for sound that isn't music, where a beat tracker is lost and a volume meter says too little.
 
 ![Three rounds of a made-up workout: the pace that was found lies on the pace that was played](docs/demo.png)
 
 *Made-up sound, so that the right answer is known. Dots are drawn at the middle of the eight seconds they come from.*
 
+## What you can build with it
+
+| | What it tells you | What to use |
+|---|---|---|
+| **Workouts** | Skips, strokes, punches or steps a minute without a watch or a camera; how many rounds, and which was the hardest | `pace`, `waves`, `strongest` |
+| **Coaching** | "Faster!" when the pace drops, "hold it" when it is right | `pace`, `isClear` |
+| **Drum and rhythm practice** | Whether you speed up without noticing | `pace` over time |
+| **Highlights** | The minute of a stream, match, podcast or party worth cutting out | `peak`, `waves` |
+| **Cheer meters and party games** | Who claps faster, who shouts longer, live on a screen | `loudness`, `voice`, `pace` |
+| **Talks and rehearsals** | How much of the time somebody speaks, and where the pauses are | `voice` |
+| **Machines** | A pump, press or sewing machine that slows down, speeds up or stops | `pace`, `clarity` |
+| **Long recordings** | Which ten minutes of a ten-hour file are worth listening to | `Session(contentsOf:)`, `effort` |
+
+It doesn't fit breathing, snoring or anything else slower than 40 a minute, and it isn't for medical or safety use.
+
+### Three to copy
+
+<details><summary><b>Cut the best moments out of a video or podcast</b></summary>
+
+```swift
+/// The strongest stretches of a file, best first, with a little room on either side.
+func highlights(in url: URL, margin: TimeInterval = 3) throws -> [ClosedRange<TimeInterval>] {
+    let session = try Session(contentsOf: url), study = session.study()
+    let end = session.moments.last?.time ?? 0
+    func strength(_ wave: ClosedRange<TimeInterval>) -> Double {
+        zip(session.moments, study.effort).filter { wave.contains($0.0.time) }.map(\.1).max() ?? 0
+    }
+    return study.waves.sorted { strength($0) > strength($1) }
+        .map { max(0, $0.lowerBound - margin)...min(end, $0.upperBound + margin) }
+}
+```
+</details>
+
+<details><summary><b>Coach somebody to a pace</b></summary>
+
+```swift
+/// What to say to somebody skipping rope. Nil while there is nothing sure to say.
+func advice(_ now: PaceListener.Reading, target: Double) -> String? {
+    guard now.isClear else { return nil }
+    switch now.pace / target {
+    case ..<0.94: return "Faster, you're at \(Int(now.pace))"
+    case 1.06...: return "Easy, you're at \(Int(now.pace))"
+    default: return "That's it"
+    }
+}
+```
+</details>
+
+<details><summary><b>Notice that a machine changes its speed</b></summary>
+
+```swift
+/// Learns the usual pace in its first minute, then says when it is off by a tenth for ten seconds.
+struct MachineWatch {
+    private var usual: [Double] = [], off = 0
+
+    /// Call with a reading twice a second. True when something changed.
+    mutating func isOff(_ now: PaceListener.Reading) -> Bool {
+        if usual.count < 120 {
+            if now.isClear { usual.append(now.pace) }
+            return false
+        }
+        let normal = usual.sorted()[usual.count / 2]
+        off = now.isClear && abs(now.pace - normal) <= normal * 0.1 ? 0 : off + 1
+        return off >= 20
+    }
+}
+```
+</details>
+
 ## Use it
 
 ```swift
-.package(url: "https://github.com/donald-lin/SoundPace", from: "0.1.0")
+.package(url: "https://github.com/donald-lin/SoundPace", from: "0.2.0")
 ```
 
 Live, from the microphone:
@@ -29,7 +98,8 @@ let now = queue.sync { listener.read() }
 now.pace       // 142 a minute
 now.clarity    // 0...1; below 0.5 the pace is a guess, see now.isClear
 now.voice      // share of the last eight seconds with a tone in it
-now.loudness   // decibels above the room
+now.loudness   // decibels above the room, for a meter
+now.level      // decibels on a fixed scale, to compare moments that are minutes apart
 ```
 
 A whole session, looked back on:
@@ -71,7 +141,20 @@ fastest  186 a minute at 3:14
 
 The other two are simple versions written for this comparison, not tuned libraries. Most of what they get wrong is half or a third of the real pace.
 
-**What this doesn't show:** all of it is made-up sound. It has not been measured on a labelled set of real recordings yet. If you have one that may be shared, please open an issue.
+### On a real recording
+
+It was also run on six real minutes of people moving and calling out, recorded with a phone in a room. That recording is private and not included.
+
+| played at | waves | peak | fastest clear pace |
+|---|---|---|---|
+| full volume | 6 | 5:20 | 204 a minute at 2:10 |
+| a quarter | 6 | 5:20 | 204 a minute at 2:10 |
+| a twelfth | 6 | 5:20 | 204 a minute at 2:10 |
+| a quarter, with hiss added | 4 | 5:19 | 214 a minute at 2:49 |
+
+So it doesn't depend on how far away the phone lies, and it bends under noise without breaking. It also taught us something: the file began with a moment of digital silence, which the first version took for a very quiet room, and it put the peak at 0:26. Version 0.2.0 fixes that, with a test.
+
+**What this doesn't show:** that the answers are right. Nobody has marked that recording by hand, and one recording isn't a data set. If you have labelled recordings that may be shared, please open an issue.
 
 It goes through sound about 2,500 times as fast as it plays on an Apple silicon Mac.
 
