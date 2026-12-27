@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+DerivedData/
+.DS_Store
+*.xcodeproj
+# No recordings in here, ever.
+*.wav
+*.m4a
+*.mp3
+*.caf
+*.aac
