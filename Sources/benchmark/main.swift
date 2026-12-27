@@ -18,7 +18,10 @@ func make(_ pace: Double, _ trouble: Trouble, rate: Double, seconds: Double, see
     var time = 0.3, beat = 0
     while time < seconds {
         let at = time + random.next() * trouble.jitter * 60 / pace, loud = 0.25 * (beat % 2 == 0 ? 1 : trouble.accent), start = Int(at * rate)
-        for i in 0..<Int(rate * 0.09) where out.indices.contains(start + i) { out[start + i] += Float(random.next() * loud * exp(-Double(i) / rate * 55)) }
+        for i in 0..<Int(rate * 0.09) where out.indices.contains(start + i) {
+            let fade = exp(-Double(i) / rate * 55)
+            out[start + i] += Float(random.next() * loud * fade)
+        }
         beat += 1
         time += 60 / pace
     }
@@ -29,7 +32,8 @@ func make(_ pace: Double, _ trouble: Trouble, rate: Double, seconds: Double, see
             for i in 0..<Int(length * rate) where Int(t * rate) + i < out.count {
                 let share = Double(i) / (length * rate)
                 phase += 2 * .pi * pitch * (1 + 0.1 * sin(share * .pi)) / rate
-                out[Int(t * rate) + i] += Float(trouble.voice * sin(share * .pi) * (sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase)))
+                let tone = sin(phase) + 0.5 * sin(2 * phase) + 0.25 * sin(3 * phase)
+                out[Int(t * rate) + i] += Float(trouble.voice * sin(share * .pi) * tone)
             }
             t += length + 0.1 + 0.5 * abs(random.next())
         }
@@ -40,7 +44,10 @@ func make(_ pace: Double, _ trouble: Trouble, rate: Double, seconds: Double, see
 /// The textbook way, on the same eight seconds.
 func textbook(_ sound: [Float], rate: Double, prefers120: Bool) -> Double {
     let hop = Int(rate / 100), last = sound.suffix(Int(rate * 8)), start = last.startIndex
-    let level = (0..<(last.count / hop)).map { k in log(1e-9 + last[(start + k * hop)..<(start + (k + 1) * hop)].reduce(0.0) { $0 + Double($1 * $1) }) }
+    let level = (0..<(last.count / hop)).map { (k: Int) -> Double in
+        let energy = last[(start + k * hop)..<(start + (k + 1) * hop)].reduce(0.0) { $0 + Double($1 * $1) }
+        return log(1e-9 + energy)
+    }
     var rise = zip(level.dropFirst(), level).map { max(0, $0 - $1) }
     let mean = rise.reduce(0, +) / Double(rise.count)
     rise = rise.map { $0 - mean }

@@ -19,10 +19,17 @@ do {
     }
     func clock(_ time: TimeInterval) -> String { String(format: "%d:%02d", Int(time.rounded()) / 60, Int(time.rounded()) % 60) }
     let bars = Array(" ▁▂▃▄▅▆▇█"), step = max(1, study.effort.count / 60)
-    print("effort   " + String(stride(from: 0, to: study.effort.count, by: step).map { bars[min(8, Int((study.effort[$0..<min($0 + step, study.effort.count)].max() ?? 0) * 8.99))] }))
+    let line = stride(from: 0, to: study.effort.count, by: step).map { (from: Int) -> Character in
+        let most = study.effort[from..<min(from + step, study.effort.count)].max() ?? 0
+        return bars[min(8, Int(most * 8.99))]
+    }
+    let waves = study.waves.enumerated().map { (index, wave) -> String in
+        "\(clock(wave.lowerBound))-\(clock(wave.upperBound))" + (index == study.strongest ? " (strongest)" : "")
+    }
+    print("effort   " + String(line))
     print("length   " + clock(session.moments.last?.time ?? 0))
     print("peak     " + (study.peak.map(clock) ?? "none"))
-    print("waves    \(study.waves.count)" + (study.waves.isEmpty ? "" : "  " + study.waves.enumerated().map { "\(clock($1.lowerBound))-\(clock($1.upperBound))\($0 == study.strongest ? " (strongest)" : "")" }.joined(separator: ", ")))
+    print("waves    \(waves.count)  " + waves.joined(separator: ", "))
     print("fastest  " + (study.fastest.map { "\(Int($0.pace)) a minute at \(clock($0.time))" } ?? "no clear pace"))
 } catch {
     FileHandle.standardError.write(Data("can't read \(path): \(error.localizedDescription)\n".utf8))
